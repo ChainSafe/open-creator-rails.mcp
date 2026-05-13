@@ -71,24 +71,66 @@ async function getSubscriptionsFromChain(
 ): Promise<SubscriptionEntry[]> {
   const now = BigInt(Math.floor(Date.now() / 1000));
 
-  const logs = await publicClient.getLogs({
-    address: assetAddress,
-    event: parseAbiItem("event SubscriptionAdded(bytes32 indexed subscriber, address indexed payer, uint256 endTime, uint256 nonce)"),
-    fromBlock: BigInt(fromBlock),
-    toBlock: "latest",
-  });
+  const [addedLogs, renewedLogs, extendedLogs] = await Promise.all([
+    publicClient.getLogs({
+      address: assetAddress,
+      event: parseAbiItem("event SubscriptionAdded(bytes32 indexed subscriber, uint256 indexed startTime, uint256 indexed endTime, address payer, uint256 subscriptionPrice, uint256 registryFeeShare)"),
+      fromBlock: BigInt(fromBlock),
+      toBlock: "latest",
+    }),
+    publicClient.getLogs({
+      address: assetAddress,
+      event: parseAbiItem("event SubscriptionRenewed(bytes32 indexed subscriber, uint256 indexed startTime, uint256 indexed endTime, uint256 nonce, address payer, uint256 subscriptionPrice, uint256 registryFeeShare)"),
+      fromBlock: BigInt(fromBlock),
+      toBlock: "latest",
+    }),
+    publicClient.getLogs({
+      address: assetAddress,
+      event: parseAbiItem("event SubscriptionExtended(bytes32 indexed subscriber, uint256 indexed endTime)"),
+      fromBlock: BigInt(fromBlock),
+      toBlock: "latest",
+    }),
+  ]);
 
-  const seen = new Map<string, SubscriptionEntry>();
-  for (const log of logs) {
+  // Track latest state per subscriber — later events win
+  const state = new Map<string, { endTime: bigint; payer: string; nonce: string }>();
+
+  for (const log of addedLogs) {
     const subscriber = log.args.subscriber ?? "";
-    seen.set(subscriber, {
-      subscriber,
+    state.set(subscriber, {
+      endTime: log.args.endTime ?? 0n,
       payer: log.args.payer ?? "",
-      endTime: String(log.args.endTime ?? 0),
-      isActive: (log.args.endTime ?? 0n) > now,
-      nonce: String(log.args.nonce ?? 0),
+      nonce: "0",
     });
   }
 
-  return Array.from(seen.values());
+  for (const log of renewedLogs) {
+    const subscriber = log.args.subscriber ?? "";
+    const existing = state.get(subscriber);
+    const endTime = log.args.endTime ?? 0n;
+    if (!existing || endTime > existing.endTime) {
+      state.set(subscriber, {
+        endTime,
+        payer: log.args.payer ?? existing?.payer ?? "",
+        nonce: String(log.args.nonce ?? 0),
+      });
+    }
+  }
+
+  for (const log of extendedLogs) {
+    const subscriber = log.args.subscriber ?? "";
+    const existing = state.get(subscriber);
+    const endTime = log.args.endTime ?? 0n;
+    if (existing) {
+      state.set(subscriber, { ...existing, endTime });
+    }
+  }
+
+  return Array.from(state.entries()).map(([subscriber, s]) => ({
+    subscriber,
+    payer: s.payer,
+    endTime: String(s.endTime),
+    isActive: s.endTime > now,
+    nonce: s.nonce,
+  }));
 }

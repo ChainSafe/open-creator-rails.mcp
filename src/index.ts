@@ -126,7 +126,7 @@ server.tool(
 server.tool(
   "ocr_check_subscription",
   "Check if a subscription is currently active on-chain. Ground-truth check — reads directly from the contract.",
-  checkSubscriptionSchema._def.options[0].shape,
+  checkSubscriptionSchema.shape,
   async (input) => {
     log("ocr_check_subscription", input);
     const result = await checkSubscription(input, publicClient);
