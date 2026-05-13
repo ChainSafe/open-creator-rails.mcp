@@ -1,0 +1,36 @@
+version: "1.0"
+scope: "open-creator-rails.mcp"
+inherits: "../.invariants"
+since: "2026-05-13"
+authority: "TPM only — not agent-writable"
+
+asserts:
+
+  - id: operator_is_payer_not_subscriber
+    claim: "In ocr_grant_subscription and ocr_extend_subscription, the operator wallet address is always the payer. The subscriber identity is always caller-supplied (subscriberId + subscriberAddress). The operator address is never used to derive the subscriber bytes32."
+    source: codebase
+    severity: FROZEN
+    verify:
+      search: "account.address payer subscriberBytes32 deriveSubscriberId"
+      in_file: "open-creator-rails.mcp/src/tools/grantSubscription.ts"
+    why: "If the operator address were used as the subscriber identity, all operator-sponsored subscriptions would be indistinguishable from each other on-chain. The subscriber must always be the end-user identity. Using the operator as subscriber would also allow the operator to cancel subscriptions by calling cancelSubscription — which is the subscriber's right, not the operator's."
+
+  - id: write_tools_require_private_key
+    claim: "All write tools (createAsset, revokeSubscription, grantSubscription, extendSubscription, batchRevoke, claimFeesBatch) throw immediately at config load time if PRIVATE_KEY is the zero key or fails the 0x-prefixed 32-byte hex check."
+    source: codebase
+    severity: FROZEN
+    verify:
+      search: "PRIVATE_KEY regex loadConfig"
+      in_file: "open-creator-rails.mcp/src/config.ts"
+    why: "A zero or missing private key silently produces a deterministic address (0x000...) that holds no funds and no ownership. Allowing the server to start in this state would let write tools appear to succeed while broadcasting transactions from an uncontrolled address. Fail-fast at startup prevents silent misconfiguration."
+
+  - id: subscriber_derivation_standard_formula
+    claim: "All subscriber bytes32 values produced by this server are derived as keccak256(abi.encode(subscriberId, subscriberAddress)). No other derivation is used."
+    source: codebase
+    severity: FROZEN
+    verify:
+      search: "encodeAbiParameters keccak256 subscriberId subscriberAddress"
+      in_file: "open-creator-rails.mcp/src/subscriber.ts"
+    cascades_to:
+      - "../.invariants#subscriber_derivation_cross_sdk_consistency"
+    why: "Consistent derivation across the operator console, TypeScript SDK, and Unity SDK ensures that a subscription created by any path can be checked or cancelled by any other. A deviation here silently orphans subscriptions from the rest of the stack."
