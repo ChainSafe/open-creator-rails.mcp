@@ -73,7 +73,7 @@ export async function grantSubscription(
       subscriberBytes32,
       account.address,
       assetAddress,
-      price,
+      BigInt(input.periods),
       permit.deadline,
       permit.v,
       permit.r,
