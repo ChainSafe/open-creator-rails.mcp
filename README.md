@@ -63,7 +63,8 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
 ## Development
 
 ```bash
-npm run dev       # tsx watch — live reload, stdio-compatible
+npm run serve     # tsx src/index.ts — stable stdio, no file watcher (use for manual testing)
+npm run dev       # tsx watch — live reload, clears terminal on restart
 npm run typecheck # type-check without emitting
 npm test          # vitest
 ```
